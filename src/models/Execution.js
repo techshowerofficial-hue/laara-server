@@ -151,6 +151,15 @@ const executionSchema = new mongoose.Schema(
     // FINAL OUTPUT
     // ========================================
 
+    contentReport: {
+      type: new mongoose.Schema({
+        reason: {type:String,enum:["sexual_or_child_safety","violence_or_hate","harassment_or_privacy","dangerous_or_illegal","misleading_or_other"],required:true},
+        note: {type:String,maxlength:500,default:""},
+        reportedAt: {type:Date,required:true},
+        status: {type:String,enum:["OPEN","REVIEWED"],default:"OPEN"}
+      },{_id:false}),
+      default:undefined,
+    },
     finalOutput: {
       type: mongoose.Schema.Types.Mixed,
       default: null

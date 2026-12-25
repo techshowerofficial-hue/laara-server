@@ -4,6 +4,8 @@ const {
   getMasterDriveClient,
 } = require("../services/masterGoogleDriveService");
 const router = express.Router();
+// This is a local setup tool, not a public API.
+router.use((req,res,next)=>{if(process.env.LAARA_ENABLE_MASTER_DRIVE_SETUP !== "true") return res.sendStatus(404); next();});
 
 const MASTER_REDIRECT_URI =
   "https://laara-server.onrender.com/api/master-drive/callback";

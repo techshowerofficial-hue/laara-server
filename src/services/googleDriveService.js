@@ -835,7 +835,7 @@ const uploadGeneratedImage = async ({
   filePath,
   fileName,
   mimeType = "image/png",
- 
+  makePublic = true,
 }) => {
   if (!userId) {
     throw new Error("USER_ID_REQUIRED");
@@ -915,7 +915,7 @@ if (!imagesFolderId) {
         "id,name,mimeType,size,createdTime,webViewLink",
     });
     
-await drive.permissions.create({
+if (makePublic) await drive.permissions.create({
   fileId: response.data.id,
 
   requestBody: {
@@ -923,8 +923,7 @@ await drive.permissions.create({
     role: "reader",
   },
 });
-const publicUrl =
-  `https://drive.google.com/uc?export=download&id=${response.data.id}`;
+const publicUrl = makePublic ? `https://drive.google.com/uc?export=download&id=${response.data.id}` : null;
 
 return {
   fileId: response.data.id,
@@ -949,6 +948,132 @@ return {
   folderId:
     imagesFolderId,
 };
+};
+// ============================================================
+// UPLOAD GENERATED VIDEO TO EMPLOYEE OUTPUTS
+// ============================================================
+
+const uploadGeneratedVideo = async ({
+  userId,
+  employeeId,
+  employeeName,
+  employeeType = "IMAGE_REEL",
+  employeeStorage,
+  filePath,
+  fileName,
+  mimeType = "video/mp4",
+  makePublic = true,
+}) => {
+  if (!userId) {
+    throw new Error("USER_ID_REQUIRED");
+  }
+
+  if (!employeeId) {
+    throw new Error("EMPLOYEE_ID_REQUIRED");
+  }
+
+  if (!filePath) {
+    throw new Error(
+      "GENERATED_VIDEO_PATH_REQUIRED"
+    );
+  }
+
+  const fs = require("fs");
+
+  if (!fs.existsSync(filePath)) {
+    throw new Error(
+      `GENERATED_VIDEO_NOT_FOUND:${filePath}`
+    );
+  }
+
+  const { drive } =
+    await getDriveClient(userId);
+
+  // ----------------------------------------------------------
+  // VIDEO FOLDER
+  // ----------------------------------------------------------
+
+  let videosFolderId =
+    employeeStorage?.folders?.videos;
+
+  if (!videosFolderId) {
+    const storage =
+      await createEmployeeStorage({
+        userId,
+        employeeId,
+        employeeName,
+        employeeType,
+      });
+
+    videosFolderId =
+      storage.folders?.videos;
+  }
+
+  if (!videosFolderId) {
+    throw new Error(
+      "EMPLOYEE_OUTPUT_VIDEOS_FOLDER_NOT_FOUND"
+    );
+  }
+
+  const finalFileName =
+    fileName ||
+    `reel-${Date.now()}.mp4`;
+
+  const response =
+    await drive.files.create({
+      requestBody: {
+        name: finalFileName,
+        mimeType,
+        parents: [
+          videosFolderId,
+        ],
+      },
+
+      media: {
+        mimeType,
+        body:
+          fs.createReadStream(filePath),
+      },
+
+      fields:
+        "id,name,mimeType,size,createdTime,webViewLink",
+    });
+
+  if (makePublic) await drive.permissions.create({
+    fileId: response.data.id,
+
+    requestBody: {
+      type: "anyone",
+      role: "reader",
+    },
+  });
+
+  const publicUrl = makePublic ? `https://drive.google.com/uc?export=download&id=${response.data.id}` : null;
+
+  return {
+    fileId:
+      response.data.id,
+
+    fileName:
+      response.data.name,
+
+    mimeType:
+      response.data.mimeType,
+
+    size:
+      response.data.size || null,
+
+    createdTime:
+      response.data.createdTime || null,
+
+    webViewLink:
+      response.data.webViewLink || null,
+
+    publicUrl,
+
+    folderId:
+      videosFolderId,
+  };
 };
 const renameEmployeeStorageFolder = async ({
   userId,
@@ -1008,5 +1133,6 @@ module.exports = {
    uploadCharacterToLibrary,
    moveCharacterReferenceToEmployee,
   uploadGeneratedImage,
+  uploadGeneratedVideo,
   renameEmployeeStorageFolder,
 };

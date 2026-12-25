@@ -1,0 +1,20 @@
+const express=require("express");
+const mongoose=require("mongoose");
+const auth=require("../middleware/authMiddleware");
+const Notification=require("../models/Notification");
+const PushDevice=require("../models/PushDevice");
+const {isPushConfigured}=require("../services/notificationService");
+const router=express.Router();
+router.use(auth);
+const validToken=token=>typeof token==="string"&&token.length>=20&&token.length<=4096&&!/\s/.test(token);
+router.get("/",async(req,res)=>{try{
+ const filter={userId:req.user.userId,expiresAt:{$gt:new Date()}};
+ const notifications=await Notification.find(filter).sort({createdAt:-1}).limit(100).select("-eventKey -userId -expiresAt").lean();
+ const unread=await Notification.countDocuments({...filter,readAt:null});
+ res.json({success:true,notifications,unread,pushConfigured:isPushConfigured()});
+}catch{res.status(500).json({success:false,message:"Unable to load notifications"});}});
+router.patch("/read-all",async(req,res)=>{try{await Notification.updateMany({userId:req.user.userId,readAt:null},{$set:{readAt:new Date()}});res.json({success:true});}catch{res.status(500).json({success:false,message:"Unable to mark notifications read"});}});
+router.patch("/:id/read",async(req,res)=>{try{if(!mongoose.isValidObjectId(req.params.id))return res.sendStatus(404);const row=await Notification.findOneAndUpdate({_id:req.params.id,userId:req.user.userId},{$set:{readAt:new Date()}},{new:true});if(!row)return res.sendStatus(404);res.json({success:true});}catch{res.status(500).json({success:false,message:"Unable to mark notification read"});}});
+router.post("/device",async(req,res)=>{try{if(!isPushConfigured())return res.status(503).json({success:false,message:"Push delivery is not configured yet"});const {token,platform}=req.body||{};if(!validToken(token)||platform!=="android")return res.status(400).json({success:false,message:"Invalid device registration"});await PushDevice.findOneAndUpdate({token},{$set:{userId:req.user.userId,platform,expiresAt:new Date(Date.now()+30*86400000)}},{upsert:true,new:true,setDefaultsOnInsert:true});res.json({success:true});}catch{res.status(500).json({success:false,message:"Unable to register device"});}});
+router.post("/device/remove",async(req,res)=>{try{const {token}=req.body||{};if(!validToken(token))return res.status(400).json({success:false,message:"Invalid device registration"});await PushDevice.deleteOne({token,userId:req.user.userId});res.json({success:true});}catch{res.status(500).json({success:false,message:"Unable to unregister device"});}});
+module.exports=router;

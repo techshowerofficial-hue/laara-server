@@ -30,17 +30,13 @@ app.use(
 
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true }));
-app.use(
-  "/generated",
-  express.static(
-    path.join(process.cwd(), "generated")
-  )
-);
+// Generated files may contain private media or backups; only authenticated media routes serve drafts.
 app.use(
   "/api/analytics",
   analyticsRoutes
 );
 app.use("/api/auth", authRoutes);
+app.use("/api/notifications",require("./routes/notificationRoutes"));
 app.use("/api/payments", paymentRoutes);
 app.use("/api/master-drive", masterDriveRoutes);
 app.use("/api/employees", employeeRoutes);

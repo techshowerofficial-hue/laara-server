@@ -1,3 +1,7 @@
+const { reserveTesterImage } = require("../services/testerAccessService");
+const { withTemporaryMediaDirectory } = require("../services/temporaryMediaService");
+const { resolvePublishMode } = require("../utils/publishMode");
+const { resolveImageMediaType } = require("../utils/imageOutputFormat");
 const Employee = require("../models/Employee");
 const User = require("../models/User");
 const { isTestAccount } = require("../utils/testAccount");
@@ -184,6 +188,14 @@ const validateWorkflow = (
       );
     }
   }
+  // Check the entire graph, including disconnected components, before executing.
+  const incoming=new Map([...nodeIds].map(id=>[id,0]));
+  const next=new Map([...nodeIds].map(id=>[id,[]]));
+  for(const {source,target} of edges){incoming.set(target,incoming.get(target)+1);next.get(source).push(target);}
+  const queue=[...nodeIds].filter(id=>incoming.get(id)===0);
+  let visited=0;
+  while(queue.length){const id=queue.shift();visited++;for(const target of next.get(id)){incoming.set(target,incoming.get(target)-1);if(incoming.get(target)===0)queue.push(target);}}
+  if(visited!==nodeIds.size) throw new Error("EMPLOYEE_WORKFLOW_HAS_CYCLE");
 };
 
 /*
@@ -216,11 +228,6 @@ const executeNode = async (
     `[${context.executionId}] Executing ${node.type}: ${node.id}`
   );
 
-  const executor =
-    getNodeExecutor(
-      node.type
-    );
-
   await startNodeExecution({
     executionId:
       context.executionId,
@@ -238,6 +245,7 @@ const executeNode = async (
   });
 
   try {
+    const executor = getNodeExecutor(node.type);
     const output =
       await executor.execute({
         input,
@@ -348,6 +356,14 @@ const runEmployee = async (
   // CREATE EXECUTION CONTEXT
   // ========================================
 
+  if (permission.mode === "TESTER") {
+    if (employee.type !== "image_reel" || !["ACTIVE","TRIAL"].includes(employee.status)) throw new Error("EMPLOYEE_NOT_AVAILABLE");
+    const state=await reserveTesterImage(userId);
+    if(state?.outputsRemaining===0) await require("../services/notificationService").notifyQuota(userId,state);
+  }
+  if (employee.type === "image_reel") {
+    initialInput = { ...initialInput, mediaType: resolveImageMediaType(employee), publishMode: resolvePublishMode(employee) };
+  }
   const context =
     createExecutionContext(
       employee,
@@ -423,7 +439,16 @@ const runEmployee = async (
 // PREPARED EMPLOYEE EXECUTION
 // ========================================
 
-const executePreparedEmployee = async ({
+const executePreparedEmployee = async (args) => {
+  if (args.employee.type === "image_reel") return executePreparedEmployeeCore(args);
+  return withTemporaryMediaDirectory(async mediaDirectory => {
+    args.context.mediaDirectory = mediaDirectory;
+    try { return await executePreparedEmployeeCore(args); }
+    finally { delete args.context.mediaDirectory; }
+  });
+};
+
+const executePreparedEmployeeCore = async ({
   employee,
   userId,
   employeeId,
@@ -477,14 +502,11 @@ const executePreparedEmployee = async ({
       // TRIAL USAGE
       // ========================================
 
-      const usage =
-        await recordTrialOutput({
-          employeeId,
-          userId,
-        });
-
-      context.trialUsage =
-        usage;
+      try {
+        context.trialUsage = await recordTrialOutput({ employeeId, userId });
+      } catch (usageError) {
+        console.error("Execution succeeded; usage bookkeeping failed:", usageError.message);
+      }
 
       console.log(
         `[${context.executionId}] Image Reel Employee completed successfully.`
@@ -565,7 +587,7 @@ const executePreparedEmployee = async ({
   // ========================================
   // VALIDATE WORKFLOW
   // ========================================
-
+  try {
   validateWorkflow(
     nodes,
     edges
@@ -589,7 +611,7 @@ const executePreparedEmployee = async ({
     );
   }
 
-  try {
+
 
     // ========================================
     // QUEUE
@@ -719,15 +741,11 @@ const executePreparedEmployee = async ({
     // TRIAL USAGE
     // ========================================
 
-    const usage =
-      await recordTrialOutput({
-        employeeId,
-
-        userId,
-      });
-
-    context.trialUsage =
-      usage;
+    try {
+        context.trialUsage = await recordTrialOutput({ employeeId, userId });
+      } catch (usageError) {
+        console.error("Execution succeeded; usage bookkeeping failed:", usageError.message);
+      }
 
     console.log(
       `[${context.executionId}] Employee execution completed successfully.`

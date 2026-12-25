@@ -1,0 +1,3 @@
+# LAARA Reel music
+Cute contains five user-supplied MP3 recordings, renamed cute-01.mp3 through cute-05.mp3. Their original filenames and SHA-256 hashes are recorded in catalog.json. The owner authorized LAARA integration and local testing; independent third-party publication licenses have not been verified. Confirm rights before external publication.
+LAARA randomly selects an enabled, rights-confirmed local recording from the configured mood. Do not accept arbitrary client URLs or paths. No music stays silent. Cute with no eligible tracks stops before generating or publishing rather than silently posting the wrong output.

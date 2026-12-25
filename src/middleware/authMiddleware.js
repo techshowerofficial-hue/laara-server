@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
+const User = require("../models/User");
 
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -36,6 +37,9 @@ const authMiddleware = (req, res, next) => {
       });
     }
 
+    // A valid old JWT must not keep a suspended/deleted account active.
+    const user = await User.findById(decoded.userId).select("status").lean();
+    if (!user || user.status !== "ACTIVE") return res.status(403).json({success:false,message:"Account is not active"});
     req.user = {
       userId: decoded.userId,
     };

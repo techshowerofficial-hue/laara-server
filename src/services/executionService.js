@@ -123,26 +123,35 @@ const failNodeExecution = async ({
 // COMPLETE EXECUTION
 // ========================================
 
+// ========================================
+// COMPLETE EXECUTION
+// ========================================
+
 const completeExecution = async ({
   executionId,
-  userId
+  userId,
+  finalOutput,
 }) => {
-  return Execution.findOneAndUpdate(
+  const result=await Execution.findOneAndUpdate(
     {
       executionId,
-      userId
+      userId,
+      status: "running",
     },
     {
       $set: {
         status: "success",
         currentNodeId: null,
-        finishedAt: new Date()
-      }
+        finalOutput,
+        finishedAt: new Date(),
+      },
     },
     {
-      returnDocument: "after"
+      new: true,
     }
   );
+  if(result) await require("./notificationService").notifyExecution(result);
+  return result;
 };
 
 // ========================================
@@ -154,10 +163,11 @@ const failExecution = async ({
   userId,
   error
 }) => {
-  return Execution.findOneAndUpdate(
+  const result=await Execution.findOneAndUpdate(
     {
       executionId,
-      userId
+      userId,
+      status: "running",
     },
     {
       $set: {
@@ -171,6 +181,8 @@ const failExecution = async ({
   returnDocument: "after"
 }
   );
+  if(result) await require("./notificationService").notifyExecution(result);
+  return result;
 };
 
 

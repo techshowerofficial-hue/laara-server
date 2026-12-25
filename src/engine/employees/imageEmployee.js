@@ -1,4 +1,8 @@
+const { resolvePublishMode } = require("../../utils/publishMode");
+const { normalizeMusicMood, selectReelMusic } = require("../../services/reelMusicService");
+const { resolveImageMediaType, REEL_DURATION_SECONDS } = require("../../utils/imageOutputFormat");
 const triggerNode = require("../nodes/triggerNode");
+const { withTemporaryMediaDirectory } = require("../../services/temporaryMediaService");
 const promptGeneratorNode = require("../nodes/promptGeneratorNode");
 const imageGeneratorNode = require("../nodes/imageGeneratorNode");
 const captionHashtagNode = require("../nodes/captionHashtagNode");
@@ -94,7 +98,7 @@ const runImageEmployee = async ({
   userId,
   executionId,
   input = {},
-}) => {
+}) => withTemporaryMediaDirectory(async mediaDirectory => {
 
   if (!employee) {
     throw new Error(
@@ -135,12 +139,18 @@ const runImageEmployee = async ({
     employeeId,
     executionId,
     employee,
+    mediaDirectory,
   };
 
 
-  let currentInput = {
-    ...input,
-  };
+  // Snapshot the saved employee setting once; input cannot override the format.
+  const mediaType = resolveImageMediaType(employee);
+  const publishMode = resolvePublishMode(employee);
+  context.publishMode = publishMode;
+  const musicMood = publishMode === "auto" && mediaType === "REEL" ? normalizeMusicMood(employee.content?.musicMood) : "none";
+  let currentInput = { ...input, mediaType, publishMode, musicMood, ...(mediaType === "REEL" ? { duration: REEL_DURATION_SECONDS } : {}) };
+  // Snapshot one eligible track before AI generation. Never accept client audio paths.
+  context.reelMusic = publishMode === "auto" && mediaType === "REEL" ? selectReelMusic(musicMood) : null;
 
 
   console.log("");
@@ -425,10 +435,7 @@ const runImageEmployee = async ({
       googleDriveOutputNode.execute({
         input: currentInput,
 
-        node: {
-          type: "googleDriveOutput",
-          config: {},
-        },
+        node: { type: "googleDriveOutput", config: { mediaType } },
 
         context,
       }),
@@ -438,65 +445,102 @@ const runImageEmployee = async ({
     "✅ Laara output prepared"
   );
 
+if (currentInput.mediaType !== mediaType) {
+  throw new Error("IMAGE_EMPLOYEE_MEDIA_TYPE_MISMATCH");
+}
 
-  /*
-  |--------------------------------------------------------------------------
-  | STEP 7 — INSTAGRAM
-  |--------------------------------------------------------------------------
-  */
+// Drafts must never create a public URL or call Instagram.
+if (publishMode === "draft") {
+  if (!currentInput.googleDrive?.fileId || currentInput.googleDrive?.publicUrl) throw new Error("DRAFT_STORAGE_INVALID");
+  return { success: true, employeeId, executionId, type: "IMAGE_REEL", output: { ...currentInput, publishMode: "draft", publicationStatus: "READY_FOR_MANUAL_UPLOAD" } };
+}
+const mediaUrl =
+  currentInput.googleDrive?.publicUrl;
 
-  console.log("\n7️⃣ INSTAGRAM");
-  console.log("--------------------------------");
-
-  const imageUrl =
-    currentInput.googleDrive?.publicUrl;
-
-  if (!imageUrl) {
-    throw new Error(
-      "Image Employee: Google Drive did not return a public image URL"
-    );
-  }
-
-  console.log("\n🌐 PUBLIC IMAGE URL:");
-  console.log(imageUrl);
-
-  currentInput.imageUrl =
-    imageUrl;
-
-  currentInput.url =
-    imageUrl;
-
-
-  currentInput = await runTrackedStep({
-    executionId,
-    userId,
-
-    nodeId: "instagram",
-    type: "instagram",
-
-    input: currentInput,
-
-    execute: () =>
-      instagramNode.execute({
-        input: currentInput,
-
-        node: {
-          type: "instagram",
-
-          config: {
-            connectionId:
-              employee.connections
-                ?.instagramConnectionId,
-          },
-        },
-
-        context,
-      }),
-  });
-
-  console.log(
-    "✅ Instagram publishing completed"
+if (!mediaUrl) {
+  throw new Error(
+    "Laara: Google Drive media URL is missing"
   );
+}
+
+currentInput.mediaType =
+  mediaType;
+
+currentInput.mediaUrl =
+  mediaUrl;
+
+currentInput.url =
+  mediaUrl;
+
+if (mediaType === "PHOTO") {
+  currentInput.imageUrl = mediaUrl;
+  delete currentInput.videoUrl;
+}
+
+if (mediaType === "REEL") {
+  currentInput.videoUrl = mediaUrl;
+  delete currentInput.imageUrl;
+}
+
+console.log("[Laara] Selected media type:", mediaType);
+console.log("[Laara] Media URL:", mediaUrl);
+
+// ========================================
+// STEP 7 — INSTAGRAM
+// ========================================
+
+console.log("\n7️⃣ INSTAGRAM");
+console.log("--------------------------------");
+
+if (!currentInput.mediaUrl) {
+  throw new Error(
+    "Image Employee: media URL is missing"
+  );
+}
+
+console.log(
+  "[Instagram] Media type:",
+  currentInput.mediaType
+);
+
+console.log(
+  "[Instagram] Media URL:",
+  currentInput.mediaUrl
+);
+
+const driveOutput = currentInput.googleDrive;
+const musicOutput = currentInput.music;
+currentInput = await runTrackedStep({
+  executionId,
+  userId,
+
+  nodeId: "instagram",
+  type: "instagram",
+
+  input: currentInput,
+
+  execute: () =>
+    instagramNode.execute({
+      input: currentInput,
+
+      node: {
+        type: "instagram",
+
+        config: {
+          aiGenerated: true,
+          connectionId:
+            employee.connections
+              ?.instagramConnectionId,
+        },
+      },
+
+      context,
+    }),
+});
+
+console.log(
+  "✅ Instagram publishing completed"
+);
 
 
   /*
@@ -528,9 +572,9 @@ const runImageEmployee = async ({
 
     type: "IMAGE_REEL",
 
-    output: currentInput,
+    output: { ...currentInput, publishMode: "auto", publicationStatus: "PUBLISHED", googleDrive: driveOutput, ...(mediaType === "REEL" ? { duration: REEL_DURATION_SECONDS, music: musicOutput } : {}) },
   };
-};
+});
 
 
 module.exports = {

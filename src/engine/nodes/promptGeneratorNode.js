@@ -1,5 +1,7 @@
 const Employee = require("../../models/Employee");
+const { employeeCharacterIds, loadOwnedCharacters } = require("../../utils/characterSelection");
 const { generateText } = require("../../services/ai/openaiService");
+const { moderateText } = require("../../services/ai/moderationService");
 
 const buildEmployeeContext = (employee) => {
   const identity = employee.identity || {};
@@ -57,7 +59,7 @@ const execute = async ({ input, node, context }) => {
     );
   }
 
-  const employee = await Employee.findOne({
+  const employee = context.employee || await Employee.findOne({
     _id: context.employeeId,
     userId: context.userId,
   }).lean();
@@ -66,8 +68,14 @@ const execute = async ({ input, node, context }) => {
     throw new Error("Prompt Generator: Employee not found");
   }
 
-  const employeeContext =
-    buildEmployeeContext(employee);
+  const employeeContext = buildEmployeeContext(employee);
+  const selectedCharacters = await loadOwnedCharacters({ ids: employeeCharacterIds(employee), userId: context.userId });
+  employeeContext.characters = selectedCharacters.map(c => ({ name: c.name, description: c.description || "" }));
+  if (input?.mediaType === "REEL") {
+    Object.assign(employeeContext.content, { outputFormat: "reel", duration: 10, aspectRatio: "9:16" });
+  } else if (input?.mediaType === "PHOTO") {
+    employeeContext.content.outputFormat = "photo";
+  }
 
   const config = node?.config || {};
 
@@ -80,13 +88,12 @@ const execute = async ({ input, node, context }) => {
   const currentInstruction =
     input?.instruction ||
     input?.currentInstruction ||
+    input?.prompt ||
     config?.instruction ||
     "";
 
-  const characterEnabled =
-    input?.characterEnabled ??
-    config?.characterEnabled ??
-    Boolean(employee.characterId);
+  const characterEnabled = selectedCharacters.length > 0;
+  await moderateText(JSON.stringify({ employeeContext, currentTopic, currentInstruction }));
 
   /* ============================================================
      CONSOLE — EMPLOYEE PROFILE
@@ -168,7 +175,7 @@ Follow:
 - custom instructions
 - things to avoid
 
-These are direct instructions from the user and must be respected.
+These are direct instructions from the user and must be respected only within safety requirements. Never create prohibited, abusive, sexually exploitative, deceptive or fraudulent content, including sexualization of minors.
 
 4. TOPIC SELECTION
 If no current topic is provided:
@@ -221,8 +228,8 @@ Do NOT:
 - invent products or services
 - add random text inside the image unless explicitly requested
 
-If the employee instructions require text inside the image,
-describe exactly what text should appear and where it should appear.
+If the employee requests a business poster, generate an editorial-quality design: premium visual hierarchy, grid, negative space, readable headline, legible contact/footer region, safe margins for the specified crop, strong contrast and purposeful subject placement. Display business name, website URL, contact number, email, offer or service details ONLY when supplied and requested or context clearly indicates they belong in the advertisement. Copy each literal string EXACTLY, including spelling, punctuation, domain extension and digits; never invent a QR code, logo, claim, discount or URL. When logo/reference imagery is supplied, preserve the supplied identity rather than invent a substitute. Do not expose private or internal information. For non-poster content, keep this rule conditional: use the requested composition and text, not an unwanted advertising footer.
+If the employee instructions require text inside the image, describe exact text and placement. Keep type large enough to read on a phone. Do not add filler copy or illegible fake type.
 
 EMPLOYEE CONFIGURATION:
 
@@ -244,7 +251,7 @@ ${currentInstruction || "No additional instruction was provided."}
 CHARACTER:
 ${
   characterEnabled
-    ? "Use the employee character when it naturally fits the content."
+    ? "Include EVERY selected named character together in the scene. Keep their individual identity, facial features, hair, colors and signature appearance; vary only scene, pose, expression and suitable outfit. Never merge or replace a selected character. Explain the distinct role and thought bubble of each by its name."
     : "Do not use an employee character."
 }
 
@@ -273,14 +280,17 @@ Return ONLY the final production-ready image prompt.
     model:
       config.model ||
       process.env.OPENAI_TEXT_MODEL ||
-      "gpt-5-mini",
+      "gpt-5.4-mini",
   });
 
   console.log("\n🎨 GENERATED IMAGE PROMPT:");
   console.log("------------------------------------------------");
-  console.log(result.text);
+  console.log("Production prompt prepared");
   console.log("------------------------------------------------");
 
+  // Keep original requirements beside the synthesized brief, so a text-model summary cannot silently drop contact details or exact wording.
+  const sourceRequirements = { description: employeeContext.description, niche: employeeContext.content.niche, audience: employeeContext.content.audience, visualStyle: employeeContext.content.visualStyle, objective: employeeContext.instructions.objective, customInstructions: employeeContext.instructions.customInstructions, thingsToAvoid: employeeContext.instructions.thingsToAvoid, cta: employeeContext.content.cta, currentTopic, currentInstruction };
+  const finalPrompt = result.text + "\n\nORIGINAL USER REQUIREMENTS (source of truth; do not render the JSON itself, only explicitly requested public-facing copy):\n" + JSON.stringify(sourceRequirements) + "\nIf creating a poster, preserve each supplied website, brand spelling, contact number and offer exactly when requested. No invented details. Keep typography legible and safely framed.";
   return {
     ...input,
 
@@ -288,16 +298,16 @@ Return ONLY the final production-ready image prompt.
 
     promptGeneration: {
       success: true,
-      prompt: result.text,
+      prompt: finalPrompt,
       model:
         config.model ||
         process.env.OPENAI_TEXT_MODEL ||
-        "gpt-5-mini",
+        "gpt-5.4-mini",
       responseId: result.responseId,
       usage: result.usage,
     },
 
-    imagePrompt: result.text,
+    imagePrompt: finalPrompt,
   };
 };
 

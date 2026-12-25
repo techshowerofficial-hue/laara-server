@@ -7,15 +7,11 @@ const getMasterDriveClient = async () => {
     process.env.LAARA_MASTER_GOOGLE_REFRESH_TOKEN;
 
   if (!clientId) {
-    throw new Error(
-      "GOOGLE_CLIENT_ID_NOT_CONFIGURED"
-    );
+    throw new Error("GOOGLE_CLIENT_ID_NOT_CONFIGURED");
   }
 
   if (!clientSecret) {
-    throw new Error(
-      "GOOGLE_CLIENT_SECRET_NOT_CONFIGURED"
-    );
+    throw new Error("GOOGLE_CLIENT_SECRET_NOT_CONFIGURED");
   }
 
   if (!refreshToken) {
@@ -24,14 +20,24 @@ const getMasterDriveClient = async () => {
     );
   }
 
-  const oauth2Client =
-    new google.auth.OAuth2(
-      clientId,
-      clientSecret
-    );
+  const oauth2Client = new google.auth.OAuth2(
+    clientId,
+    clientSecret
+  );
 
   oauth2Client.setCredentials({
     refresh_token: refreshToken,
+  });
+
+  oauth2Client.on("tokens", (tokens) => {
+    console.log(
+      "MASTER GOOGLE TOKEN EVENT:",
+      {
+        accessTokenReceived: Boolean(tokens.access_token),
+        refreshTokenReceived: Boolean(tokens.refresh_token),
+        expiryDate: tokens.expiry_date || null,
+      }
+    );
   });
 
   return google.drive({

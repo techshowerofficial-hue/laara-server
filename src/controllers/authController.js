@@ -1,3 +1,4 @@
+const { testerState } = require("../services/testerAccessService");
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
@@ -26,7 +27,9 @@ const getTrialEndDate = startDate => {
   return endDate;
 };
 
-const getAccountState = account => {
+const getAccountState = (account, user) => {
+  const beta = testerState(user);
+  if (beta) return {status:beta.isActive?"ACTIVE":"EXPIRED",plan:"FREE",tester:beta,trial:{isActive:false,startDate:beta.startDate,endDate:beta.endDate,remainingDays:beta.remainingDays},billing:{status:"NOT_REQUIRED",currency:"INR"},limits:{maxEmployees:999,maxMonthlyOutputs:beta.maxOutputs},settings:{timezone:account?.settings?.timezone||"Asia/Kolkata",language:account?.settings?.language||"en"}};
   if (!account) {
     return {
       status: "UNKNOWN",
@@ -148,6 +151,7 @@ const buildUserResponse = user => {
     role: user.role,
     status: user.status,
     accountType: user.accountType || "NORMAL",
+    tester: testerState(user),
     isEmailVerified: user.isEmailVerified,
     createdAt: user.createdAt,
   };
@@ -179,10 +183,12 @@ const register = async (req, res) => {
       });
     }
 
+    if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") return res.status(400).json({success:false,message:"Invalid account details"});
     const cleanName = name.trim();
     const normalizedEmail =
       email.trim().toLowerCase();
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) return res.status(400).json({success:false,message:"Enter a valid email address"});
     if (cleanName.length < 2) {
       return res.status(400).json({
         success: false,
@@ -469,7 +475,7 @@ const login = async (req, res) => {
     // --------------------------------------------------------
 
     const accountState =
-      getAccountState(account);
+      getAccountState(account,user);
 
     // --------------------------------------------------------
     // PERSIST EXPIRED TRIAL
@@ -588,7 +594,7 @@ const getMe = async (req, res) => {
     // --------------------------------------------------------
 
     const accountState =
-      getAccountState(account);
+      getAccountState(account,user);
 
     // --------------------------------------------------------
     // SAVE EXPIRED STATUS

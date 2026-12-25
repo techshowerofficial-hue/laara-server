@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const app = require("./src/app");
 const connectDB = require("./src/config/db");
+const { startTemporaryMediaCleanup } = require("./src/services/temporaryMediaService");
 const {
   startEmployeeScheduler,
 } = require("./src/services/employeeScheduler");
@@ -28,9 +29,10 @@ app.get("/healthz", (req, res) => {
       () => {
 
         console.log(
-          `🚀 Server running on port http://10.199.153.238:${PORT}`
+          `🚀 Server running on port http://10.103.112.238:${PORT}`
         );
 
+        startTemporaryMediaCleanup();
         startEmployeeScheduler();
       }
     );

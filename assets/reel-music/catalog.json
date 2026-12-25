@@ -1,0 +1,59 @@
+{
+  "tracks": [
+    {
+      "id": "cute-01",
+      "title": "Cute Cats & Pets Music",
+      "mood": "cute",
+      "file": "cute/cute-01.mp3",
+      "enabled": true,
+      "rightsConfirmed": true,
+      "license": "User-supplied; owner authorized LAARA use and local testing. Third-party publication license not independently verified.",
+      "sourceName": "andriih-cute-cats-pets-music-613347.mp3",
+      "sha256": "7c3551885bf8f01804591b3856458a73658bff2ce1303b7a99d5a62493d37d69"
+    },
+    {
+      "id": "cute-02",
+      "title": "Cute Music - Kulishov",
+      "mood": "cute",
+      "file": "cute/cute-02.mp3",
+      "enabled": true,
+      "rightsConfirmed": true,
+      "license": "User-supplied; owner authorized LAARA use and local testing. Third-party publication license not independently verified.",
+      "sourceName": "kulishov-cute-cute-music-629142.mp3",
+      "sha256": "16070e8380a82f8c750b8659fd57d02f157f8b9cf9d783d6bc86afda120d9ab6"
+    },
+    {
+      "id": "cute-03",
+      "title": "Cute Piano",
+      "mood": "cute",
+      "file": "cute/cute-03.mp3",
+      "enabled": true,
+      "rightsConfirmed": true,
+      "license": "User-supplied; owner authorized LAARA use and local testing. Third-party publication license not independently verified.",
+      "sourceName": "studiokolomna-cute-piano-636584.mp3",
+      "sha256": "0f8ca8f03ec552979ba2914dc4467e110e06261efd139462943ce7d449836d85"
+    },
+    {
+      "id": "cute-04",
+      "title": "Cute Music - Tatamusic",
+      "mood": "cute",
+      "file": "cute/cute-04.mp3",
+      "enabled": true,
+      "rightsConfirmed": true,
+      "license": "User-supplied; owner authorized LAARA use and local testing. Third-party publication license not independently verified.",
+      "sourceName": "tatamusic-cute-cute-music-579417.mp3",
+      "sha256": "facf92b4aceb2a781384904c96851e474a292b7de788c21418b9ad61e053088d"
+    },
+    {
+      "id": "cute-05",
+      "title": "Cute Lofi",
+      "mood": "cute",
+      "file": "cute/cute-05.mp3",
+      "enabled": true,
+      "rightsConfirmed": true,
+      "license": "User-supplied; owner authorized LAARA use and local testing. Third-party publication license not independently verified.",
+      "sourceName": "zephiramusic-cute-lofi-613381.mp3",
+      "sha256": "6bffdf30111aada3543061e26ac983473420d0f9291d106b97a95eebff0c2bc6"
+    }
+  ]
+}

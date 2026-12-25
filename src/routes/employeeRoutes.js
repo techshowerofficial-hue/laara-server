@@ -19,13 +19,15 @@ const {
   testInstagramPublish,
 } = require("../controllers/instagramTestController");
 const router = express.Router();
+// Internal debug endpoints disabled in the MVP.
+const internalOnly = (req,res) => res.status(404).json({success:false,message:"Use the employee Run workflow"});
 
 router.use(authMiddleware);
 
 router.post(
   "/:id/test-instagram",
   authMiddleware,
-  testInstagramPublish
+  internalOnly
 );
 /**
  * Hire
@@ -44,7 +46,7 @@ router.get("/:id", getEmployeeById);
 router.post(
   "/:id/test-image",
   authMiddleware,
-  testImageEmployee
+  internalOnly
 );
 /**
  * Billing / trial

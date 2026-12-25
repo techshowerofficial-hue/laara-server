@@ -15,7 +15,7 @@ const openai = new OpenAI({
 const generateText = async ({
   systemPrompt,
   userPrompt,
-  model = process.env.OPENAI_TEXT_MODEL || "gpt-5-mini",
+  model = process.env.OPENAI_TEXT_MODEL || "gpt-5.4-mini",
 }) => {
   if (!apiKey) {
     throw new Error("OPENAI_API_KEY is not configured");

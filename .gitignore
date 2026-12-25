@@ -4,3 +4,15 @@ uploads/
 logs/
 .DS_Store
 *.keystore
+# Generated content is temporary, never commit user media.
+/generated/
+*.pem
+*.key
+
+# Audio recordings are provisioned privately, not included in the public repository.
+/assets/reel-music/**/*.mp3
+/assets/reel-music/**/*.wav
+/assets/reel-music/**/*.m4a
+/assets/reel-music/**/*.aac
+/assets/reel-music/**/*.ogg
+/assets/reel-music/**/*.flac

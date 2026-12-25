@@ -53,7 +53,7 @@ const execute = async ({
   console.log("\nModel:");
   console.log(
     process.env.OPENAI_IMAGE_MODEL ||
-      "gpt-image-1"
+      "gpt-image-2"
   );
 
   console.log("\nSize:");
@@ -64,10 +64,14 @@ const execute = async ({
 
   console.log("\nGenerating image...");
 
+  const references = context.characterReferences || [];
+  if (input?.characterReference?.enabled && references.length !== input.characterReference.count) throw new Error("Character references missing; generation stopped");
   const result = await generateImage({
     prompt: imagePrompt,
+    references,
     size,
     quality,
+    outputDirectory: context.mediaDirectory,
   });
 
   console.log("\n✅ IMAGE GENERATED");

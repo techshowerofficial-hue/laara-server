@@ -1,3 +1,4 @@
+const { moderateText } = require("../../services/ai/moderationService");
 const {
   generateText,
 } = require("../../services/ai/openaiService");
@@ -99,6 +100,8 @@ Rules:
 - Caption should sound natural.
 - Match employee personality.
 - Match content style.
+- For a business post, preserve the supplied brand name, site URL, offers and business details verbatim when relevant; do not invent contact details, testimonials, price, statistics, or claims.
+- Do not repeat private/internal requirements in the public caption.
 - Do not mention AI unless the profile specifically requires it.
 - Do not use excessive emojis.
 - Hashtags must be relevant.
@@ -130,7 +133,7 @@ Create the caption and hashtags.
     model:
       config.model ||
       process.env.OPENAI_TEXT_MODEL ||
-      "gpt-5-mini",
+      "gpt-5.4-mini",
   });
 
   const data = parseAIJson(
@@ -194,6 +197,8 @@ Create the caption and hashtags.
     "------------------------------------------------"
   );
 
+  await moderateText([caption, ...hashtags].join("\n"));
+
   return {
     ...input,
 
@@ -204,7 +209,7 @@ Create the caption and hashtags.
       model:
         config.model ||
         process.env.OPENAI_TEXT_MODEL ||
-        "gpt-5-mini",
+        "gpt-5.4-mini",
       responseId: result.responseId,
       usage: result.usage,
     },

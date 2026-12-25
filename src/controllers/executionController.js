@@ -1,3 +1,4 @@
+const { downloadCharacterReference } = require("../services/googleDriveService");
 const {
   getExecutionById,
   getEmployeeExecutions,
@@ -88,6 +89,9 @@ const runEmployeeExecution = async (req, res) => {
       EMPLOYEE_PAYMENT_DUE: 402,
 
       EMPLOYEE_NOT_AVAILABLE: 403,
+      TESTER_ACCESS_EXPIRED: 403,
+      TESTER_IMAGE_LIMIT_REACHED: 429,
+      BETA_INVITE_REQUIRED: 403,
 
       TRIAL_USAGE_NOT_FOUND: 500,
     };
@@ -103,7 +107,8 @@ const runEmployeeExecution = async (req, res) => {
         billingStatus
       ).json({
         success: false,
-        message: error.message,
+        message: ({TESTER_ACCESS_EXPIRED:"Your 20-day tester access has expired.",TESTER_IMAGE_LIMIT_REACHED:"Your 3-image beta quota is used up.",BETA_INVITE_REQUIRED:"Beta invitation required. Contact Tech Shower."})[error.code||error.message] || error.message,
+        code: error.code || error.message,
         billing:
           error.billing || null,
       });
@@ -196,7 +201,25 @@ const getEmployeeExecutionHistory =
     }
   };
 
+// Download only media recorded on an authenticated owner\x27s completed draft execution.
+const downloadDraftMedia = async (req,res) => {
+  try {
+    const userId=req.user?.userId;
+    if(!userId) return res.sendStatus(401);
+    const execution=await getExecutionById({executionId:req.params.executionId,userId});
+    const output=execution?.finalOutput;
+    if(execution?.status!=="success" || output?.publicationStatus!=="READY_FOR_MANUAL_UPLOAD") return res.sendStatus(404);
+    const preview=req.query.preview==="1";
+    const fileId=preview && output.previewFileId ? output.previewFileId : output.googleDrive?.fileId;
+    const mime=preview && output.previewFileId ? "image/jpeg" : output.googleDrive?.mimeType;
+    if(!fileId || !["image/jpeg","image/png","image/webp","video/mp4"].includes(mime)) return res.sendStatus(404);
+    const buffer=await downloadCharacterReference({userId,fileId});
+    res.set({"Content-Type":mime,"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
+    return res.send(buffer);
+  }catch(error){console.error("Draft download failed:",error.message);return res.status(502).json({message:"Unable to retrieve draft media"});}
+};
 module.exports = {
+  downloadDraftMedia,
   runEmployeeExecution,
   getExecution,
   getEmployeeExecutionHistory,

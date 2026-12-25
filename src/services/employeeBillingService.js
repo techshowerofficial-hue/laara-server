@@ -1,3 +1,4 @@
+const { testerState } = require("./testerAccessService");
 const Employee = require("../models/Employee");
 const Account = require("../models/Account");
 const EmployeeTrialUsage = require("../models/EmployeeTrialUsage");
@@ -404,11 +405,21 @@ const canEmployeeRun = async ({
 const testAccount = await isTestAccount(userId);
 
 const user = await User.findById(userId)
-  .select("accountType");
+  .select("accountType status tester");
 
+const beta = testerState(user);
+if (beta) {
+  if (!beta.isActive) return {allowed:false,reason:"TESTER_ACCESS_EXPIRED",...beta};
+  if (employee.type !== "image_reel" || !["ACTIVE","TRIAL"].includes(employee.status)) return {allowed:false,reason:"EMPLOYEE_NOT_AVAILABLE"};
+  if (!beta.outputsRemaining) return {allowed:false,reason:"TESTER_IMAGE_LIMIT_REACHED",...beta};
+  return {allowed:true,mode:"TESTER",employeeId:employee._id,...beta};
+}
+if (!user || (user.status && user.status !== "ACTIVE")) return {allowed:false,reason:"ACCOUNT_NOT_ACTIVE"};
+if (["PAUSED","CANCELLED","EXPIRED"].includes(employee.status)) return {allowed:false,reason:"EMPLOYEE_NOT_AVAILABLE"};
 const isVIP = user?.accountType === "VIP";
 
 const privilegedAccount = testAccount || isVIP;
+if (!privilegedAccount && process.env.LAARA_INVITE_ONLY_BETA !== "false") return {allowed:false,reason:"BETA_INVITE_REQUIRED"};
 
 if (privilegedAccount) {
   return {
@@ -618,6 +629,8 @@ const recordTrialOutput = async ({
   employeeId,
   userId,
 }) => {
+  const user = await User.findById(userId).select("accountType");
+  if (user?.accountType === "TESTER") return {recorded:false,reason:"TESTER_ACCOUNT_QUOTA_RESERVED"};
   const employee =
     await Employee.findOne({
       _id: employeeId,

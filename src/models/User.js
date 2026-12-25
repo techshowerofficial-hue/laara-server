@@ -59,9 +59,15 @@ const userSchema = new mongoose.Schema(
 
 accountType: {
   type: String,
-  enum: ["NORMAL", "VIP"],
+  enum: ["NORMAL", "VIP", "TESTER"],
   default: "NORMAL"
 },
+    tester: {
+      startDate: { type: Date, default: null },
+      endDate: { type: Date, default: null },
+      imageLimit: { type: Number, default: 3, min: 1 },
+      imagesUsed: { type: Number, default: 0, min: 0 },
+    },
     // =========================
     // PASSWORD RESET
     // =========================

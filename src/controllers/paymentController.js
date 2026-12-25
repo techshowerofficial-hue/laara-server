@@ -1,15 +1,22 @@
 const crypto = require("crypto");
 const razorpay = require("../config/razorpay");
 const Payment = require("../models/Payment");
+const Employee = require("../models/Employee");
+const User = require("../models/User");
 
 const createPaymentOrder = async (req, res) => {
   try {
-    const { employeeId, workId, type, amount } = req.body;
+    if (process.env.LAARA_ENABLE_PAYMENTS !== "true" || !razorpay) return res.status(503).json({success:false,message:"Payments are not enabled during beta"});
+    const user = await User.findById(req.user.userId).select("accountType");
+    if (user?.accountType === "TESTER") return res.status(403).json({success:false,message:"Tester access is free"});
+    const { employeeId, workId, type } = req.body;
+    const employee = employeeId && await Employee.findOne({_id:employeeId,userId:req.user.userId});
+    const amount = employee?.billing?.salary;
 
-    if (!type || amount === undefined) {
+    if (!employee || type !== "SALARY" || amount === undefined) {
       return res.status(400).json({
         success: false,
-        message: "Type and amount are required",
+        message: "An owned employee with a valid salary is required",
       });
     }
 
@@ -69,6 +76,7 @@ const createPaymentOrder = async (req, res) => {
 
 const verifyPayment = async (req, res) => {
   try {
+    if (process.env.LAARA_ENABLE_PAYMENTS !== "true" || !razorpay) return res.status(503).json({success:false,message:"Payments are not enabled during beta"});
     const {
       razorpay_order_id,
       razorpay_payment_id,

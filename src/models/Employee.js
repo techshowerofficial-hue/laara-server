@@ -292,6 +292,8 @@ const employeeSchema = new mongoose.Schema(
     type: String,
     default: "reel",
   },
+  musicMood: { type: String, enum: ["none", "cute"], default: "none" },
+  publishMode: { type: String, enum: ["draft", "auto"], default: undefined },
 },
 
     // ========================================================
@@ -304,6 +306,8 @@ const employeeSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+
+    characterIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Character" }], default: undefined },
 
     // ========================================================
     // SKILLS

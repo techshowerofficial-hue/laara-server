@@ -1,4 +1,9 @@
+const { testerState } = require("../services/testerAccessService");
+const { normalizePublishMode } = require("../utils/publishMode");
+const { normalizeMusicMood } = require("../services/reelMusicService");
+const { normalizeImageOutputFormat, REEL_DURATION_SECONDS } = require("../utils/imageOutputFormat");
 const mongoose = require("mongoose");
+const { normalizeCharacterIds, loadOwnedCharacters } = require("../utils/characterSelection");
 const User = require("../models/User");
 const {isTestAccount} = require("../utils/testAccount");
 const Employee = require("../models/Employee");
@@ -9,7 +14,6 @@ const Connection = require("../models/Connection.js");
 
 const {
   createEmployeeStorage,
-    moveCharacterReferenceToEmployee,
     renameEmployeeStorageFolder
 } = require("../services/googleDriveService");
 const EMPLOYEE_TRIAL_DAYS = 2;
@@ -305,14 +309,6 @@ const validateSchedule = (schedule) => {
   // ============================================================
 
   if (triggerMode === "AUTOMATIC") {
-    if (!workingDays.length) {
-      return {
-        valid: false,
-        message:
-          "Select at least one working day.",
-      };
-    }
-
     if (!isValidTime(weekly.time)) {
       return {
         valid: false,
@@ -351,6 +347,9 @@ const validateSchedule = (schedule) => {
         "Invalid schedule timezone.",
     };
   }
+
+  try { new Intl.DateTimeFormat("en-US", { timeZone: weekly.timezone || "Asia/Kolkata" }).format(new Date()); }
+  catch { return { valid: false, message: "Invalid schedule timezone." }; }
 
   // ============================================================
   // EXCEPTIONS
@@ -416,6 +415,13 @@ const validateSchedule = (schedule) => {
           "Schedule exception reason must be text.",
       };
     }
+  }
+
+  // A calendar-only schedule needs an explicit work date inside its range.
+  if (triggerMode === "AUTOMATIC" && !workingDays.length &&
+      !exceptions.some(item => item.type === "WORK" &&
+        new Date(item.date) >= startDate && (!endDate || new Date(item.date) <= endDate))) {
+    return { valid: false, message: "Select at least one working day or calendar work date." };
   }
 
   // ============================================================
@@ -866,9 +872,11 @@ const buildEmployeeData = ({
   workflow,
   schedule,
   characterId,
+  characterIds,
   instagramConnectionId,
   privilegedAccount,
 }) => {
+  const imageFormat = agentTemplate.type === "image_reel" ? normalizeImageOutputFormat(body.content?.outputFormat ?? agentTemplate.defaultConfig?.outputFormat ?? "photo") : null;
   const employee = {
     userId,
 
@@ -989,6 +997,9 @@ status:
         body.content?.niche ||
         "",
 
+      audience: body.content?.audience || "",
+      visualStyle: body.content?.visualStyle || "",
+      cta: body.content?.cta || "",
       topics:
         Array.isArray(
           body.content?.topics
@@ -997,30 +1008,28 @@ status:
           : [],
 
       duration:
-        body.content?.duration ||
+        imageFormat === "reel" ? REEL_DURATION_SECONDS : body.content?.duration ||
         agentTemplate.defaultConfig
           ?.duration ||
         60,
 
       aspectRatio:
-        body.content?.aspectRatio ||
+        imageFormat === "reel" ? "9:16" : body.content?.aspectRatio ||
         agentTemplate.defaultConfig
           ?.aspectRatio ||
         "9:16",
 
-      outputFormat:
-        body.content?.outputFormat ||
-        agentTemplate.defaultConfig
-          ?.outputFormat ||
-        "reel",
+      outputFormat: imageFormat || body.content?.outputFormat || agentTemplate.defaultConfig?.outputFormat || "reel",
+      musicMood: imageFormat ? normalizeMusicMood(body.content?.musicMood) : "none",
+      ...(imageFormat ? { publishMode: normalizePublishMode(body.content?.publishMode ?? (instagramConnectionId ? "auto" : "draft")) } : {}),
     },
 
     /* ========================================================
        CHARACTER
     ======================================================== */
 
-    characterId:
-      characterId || null,
+    characterId: characterId || null,
+    characterIds: characterIds || (characterId ? [characterId] : []),
 
     /* ========================================================
        SKILLS
@@ -1205,14 +1214,17 @@ const hireEmployee = async (
 
   const user =
   await User.findById(userId).select(
-    "accountType"
+    "accountType status tester"
   );
 
 const isVIP =
   user?.accountType === "VIP";
 
-const privilegedAccount =
-  testAccount || isVIP;
+const beta = testerState(user);
+if (!user || user.status !== "ACTIVE") return res.status(403).json({success:false,message:"Account is not active"});
+if (beta && !beta.isActive) return res.status(403).json({success:false,message:"Tester access expired"});
+const privilegedAccount = testAccount || isVIP || !!beta;
+if (!privilegedAccount && process.env.LAARA_INVITE_ONLY_BETA !== "false") return res.status(403).json({success:false,message:"Beta invitation required. Contact Tech Shower to activate your tester account."});
 
     const {
       type,
@@ -1341,11 +1353,7 @@ if (
             ).session(session);
         }
 
-        if (!agentTemplate) {
-          throw new Error(
-            "AGENT_TEMPLATE_NOT_FOUND"
-          );
-        }
+        if (!agentTemplate || (beta && agentTemplate.type !== "image_reel")) throw new Error("AGENT_TEMPLATE_NOT_FOUND");
 
         /* ====================================================
            EMPLOYEE LIMIT
@@ -1458,17 +1466,10 @@ if (
            CHARACTER
         ==================================================== */
 
-        const characterId =
-          await validateCharacterOwnership(
-            {
-              characterId:
-                req.body.characterId,
-
-              userId,
-
-              session,
-            }
-          );
+        const selectedIds = normalizeCharacterIds(req.body.characterIds !== undefined ? req.body.characterIds : req.body.characterId ? [req.body.characterId] : []);
+        const selectedCharacters = await loadOwnedCharacters({ ids: selectedIds, userId, session });
+        const characterIds = selectedCharacters.map(character => character._id);
+        const characterId = characterIds[0] || null;
 
         /* ====================================================
            CONTRACT
@@ -1602,7 +1603,7 @@ if (
 
             monthlyOutput,
 
-            salary,
+            salary: (testAccount || beta) ? 0 : salary,
 
             workflow:
               configuredWorkflow,
@@ -1610,6 +1611,7 @@ if (
             schedule,
 
             characterId,
+            characterIds,
 
             instagramConnectionId:
               instagramConnection
@@ -1635,6 +1637,7 @@ if (!privilegedAccount) {
     trialEnd;
 }
 
+        if (beta) { employeeData.billing.currentPeriodEnd = beta.endDate; employeeData.billing.nextPaymentDate = null; }
         /* ====================================================
            CREATE EMPLOYEE
         ==================================================== */
@@ -1724,60 +1727,7 @@ if (createdEmployee) {
 
     await createdEmployee.save();
 
-    // ========================================================
-    // CHARACTER REFERENCE
-    // ========================================================
-
-    if (
-      createdEmployee.characterId &&
-      storage?.folders?.references
-    ) {
-      const Character =
-        mongoose.models.Character;
-
-      if (Character) {
-        const character =
-          await Character.findOne({
-            _id:
-              createdEmployee.characterId,
-
-            userId,
-          });
-
-        if (
-          character &&
-          character.referenceImage
-            ?.driveFileId
-        ) {
-          const movedReference =
-            await moveCharacterReferenceToEmployee({
-              userId,
-
-              characterFileId:
-                character.referenceImage
-                  .driveFileId,
-
-              characterName:
-                character.name,
-
-              characterId:
-                character._id,
-
-              referencesFolderId:
-                storage.folders
-                  .references,
-            });
-
-          // Save employee-specific
-          // Drive folder information
-          character.referenceImage
-            .driveFolderId =
-              movedReference.folderId;
-
-          await character.save();
-        }
-      }
-    }
+    // References remain in the owner\'s private character library. Every employee reads the selected file IDs without moving shared source files.
 
   } catch (driveError) {
     console.error(
@@ -1802,6 +1752,8 @@ if (createdEmployee) {
   ? "AI Employee hired successfully."
   : "AI Employee hired successfully. Your 2-day trial has started.",
 
+      tester: beta,
+      storageStatus: createdEmployee.storage?.status || 'ERROR',
       employee: {
         id:
           createdEmployee._id,
@@ -1840,15 +1792,11 @@ if (createdEmployee) {
             createdEmployee.trial
               .endDate,
 
-    maxOutputs: privilegedAccount
-  ? Number.MAX_SAFE_INTEGER
-  : EMPLOYEE_TRIAL_MAX_OUTPUTS,
+    maxOutputs: beta ? beta.maxOutputs : privilegedAccount ? Number.MAX_SAFE_INTEGER : EMPLOYEE_TRIAL_MAX_OUTPUTS,
 
 outputsUsed: 0,
 
-outputsRemaining: privilegedAccount
-  ? Number.MAX_SAFE_INTEGER
-  : EMPLOYEE_TRIAL_MAX_OUTPUTS,
+outputsRemaining: beta ? beta.outputsRemaining : privilegedAccount ? Number.MAX_SAFE_INTEGER : EMPLOYEE_TRIAL_MAX_OUTPUTS,
         },
 
         workload: {
@@ -1909,6 +1857,9 @@ outputsRemaining: privilegedAccount
     );
 
     const errorMap = {
+      INVALID_IMAGE_OUTPUT_FORMAT: { status: 400, message: "Output format must be photo or reel" },
+      INVALID_MUSIC_MOOD: { status: 400, message: "Music mood must be Cute or No music" },
+      INVALID_PUBLISH_MODE: { status: 400, message: "Publish mode must be draft or auto" },
       ACCOUNT_NOT_FOUND: {
         status: 404,
         message:
@@ -2050,6 +2001,7 @@ const getEmployees = async (
           "characterId",
           "name description referenceImage status"
         )
+        .populate({ path: "characterIds", match: { userId, status: "active" }, select: "name description referenceImage status" })
         .populate(
           "connections.instagramConnectionId",
           "username accountName profileImage platform status"
@@ -2110,6 +2062,7 @@ const getEmployeeById = async (
           "characterId",
           "name description referenceImage status"
         )
+        .populate({ path: "characterIds", match: { userId, status: "active" }, select: "name description referenceImage status" })
         .populate(
           "connections.instagramConnectionId",
           "username accountName profileImage platform status"
@@ -2163,13 +2116,21 @@ const getEmployeeBilling = async (req, res) => {
         message: "Employee not found",
       });
     }
-    const user = await User.findById(userId).select("accountType");
-const isVIP = user?.accountType === "VIP"; 
-if (isVIP) {
+    const user = await User.findById(userId).select("accountType status tester");
+const beta = testerState(user);
+if (beta) return res.json({success:true,billing:{status:employee.status,billingStatus:"NOT_REQUIRED",salary:0,currency:"INR",mode:"TESTER",unlimited:false,isTrial:false,tester:beta,trial:beta,paymentsEnabled:false}});
+const isVIP = user?.accountType === "VIP";
+const testAccount = await isTestAccount(userId);
+if (isVIP || testAccount) {
   return res.json({
     success: true,
     billing: {
       status: "ACTIVE",
+      billingStatus: "ACTIVE",
+      salary: testAccount ? 0 : (employee.billing?.salary || 0),
+      currency: employee.billing?.currency || "INR",
+      mode: testAccount ? "TEST" : "VIP",
+      unlimited: true,
       isTrial: false,
       trial: {
         isActive: false,
@@ -2375,6 +2336,7 @@ const updateEmployee = async (
       instructions,
       content,
       characterId,
+      characterIds,
       workload,
       connections,
       schedule,
@@ -2455,6 +2417,16 @@ if (name !== undefined) {
     ======================================================== */
 
     if (content) {
+      if (String(employee.type).toLowerCase() === "image_reel" && Object.prototype.hasOwnProperty.call(content, "publishMode")) {
+        try { content.publishMode = normalizePublishMode(content.publishMode); } catch { return res.status(400).json({ success: false, message: "Publish mode must be draft or auto" }); }
+      }
+      if (String(employee.type).toLowerCase() === "image_reel" && Object.prototype.hasOwnProperty.call(content, "musicMood")) {
+        try { content.musicMood = normalizeMusicMood(content.musicMood); } catch { return res.status(400).json({ success: false, message: "Music mood must be Cute or No music" }); }
+      }
+      if (String(employee.type).toLowerCase() === "image_reel" && Object.prototype.hasOwnProperty.call(content, "outputFormat")) {
+        try { content.outputFormat = normalizeImageOutputFormat(content.outputFormat); } catch { return res.status(400).json({ success: false, message: "Output format must be photo or reel" }); }
+        if (content.outputFormat === "reel") { content.duration = REEL_DURATION_SECONDS; content.aspectRatio = "9:16"; }
+      }
       employee.content = {
         ...(
           employee.content
@@ -2471,26 +2443,11 @@ if (name !== undefined) {
        CHARACTER
     ======================================================== */
 
-    if (
-      characterId !==
-      undefined
-    ) {
-      if (characterId === null) {
-        employee.characterId =
-          null;
-      } else {
-        const validCharacterId =
-          await validateCharacterOwnership(
-            {
-              characterId,
-
-              userId,
-            }
-          );
-
-        employee.characterId =
-          validCharacterId;
-      }
+    if (characterIds !== undefined || characterId !== undefined) {
+      const selectedIds = normalizeCharacterIds(characterIds !== undefined ? characterIds : characterId ? [characterId] : []);
+      const selectedCharacters = await loadOwnedCharacters({ ids: selectedIds, userId });
+      employee.characterIds = selectedCharacters.map(character => character._id);
+      employee.characterId = employee.characterIds[0] || null;
     }
 
     /* ========================================================
@@ -2696,8 +2653,13 @@ if (schedule !== undefined) {
   // SAVE EMPLOYEE SCHEDULE
   // ==========================================================
 
-  employee.schedule =
-    validation.schedule;
+  // A scheduler claim can occur concurrently; never overwrite its server-owned slot.
+  for (const field of ["triggerMode","startDate","endDate","exceptions"]) {
+    employee.set("schedule." + field, validation.schedule[field]);
+  }
+  for (const field of ["workingDays","time","timezone"]) {
+    employee.set("schedule.weekly." + field, validation.schedule.weekly[field]);
+  }
 
   // ==========================================================
   // KEEP TRIGGER NODE IN SYNC
