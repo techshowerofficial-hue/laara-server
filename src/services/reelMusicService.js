@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { randomInt } = require("crypto");
+const { provisionOriginalCue } = require("./originalReelMusic");
 // Deployment can point to a separately provisioned, private authorised music library.
 const MUSIC_ROOT = process.env.LAARA_REEL_MUSIC_ROOT ? path.resolve(process.env.LAARA_REEL_MUSIC_ROOT) : path.resolve(__dirname, "../../assets/reel-music");
 const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"]);
@@ -28,11 +29,15 @@ function eligibleTracks(mood, libraryRoot = MUSIC_ROOT) {
     return [{ id: track.id, title: track.title, mood, filePath: real }];
   });
 }
-function selectReelMusic(mood, { libraryRoot = MUSIC_ROOT, choose = randomInt } = {}) {
+function selectReelMusic(mood, { libraryRoot = MUSIC_ROOT, choose = randomInt, outputDirectory } = {}) {
   mood = normalizeMusicMood(mood);
   if (mood === "none") return null;
   const tracks = eligibleTracks(mood, libraryRoot);
-  if (!tracks.length) throw new Error("CUTE_MUSIC_LIBRARY_EMPTY: Add authorized audio tracks or select No music");
+  if (!tracks.length) {
+    // Production does not carry private recordings. Generate a fresh original instrumental cue in the current execution workspace.
+    if (!outputDirectory) throw new Error("CUTE_MUSIC_LIBRARY_EMPTY: Add authorized audio tracks or select No music");
+    return provisionOriginalCue(outputDirectory, choose);
+  }
   return tracks[choose(tracks.length)];
 }
 module.exports = { normalizeMusicMood, eligibleTracks, selectReelMusic };

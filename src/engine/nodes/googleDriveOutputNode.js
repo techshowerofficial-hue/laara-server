@@ -83,7 +83,7 @@ const execute = async ({
   // ========================================
 
   if (isReel) {
-    selectedMusic = !makePublic ? null : Object.prototype.hasOwnProperty.call(context, "reelMusic") ? context.reelMusic : selectReelMusic(normalizeMusicMood(employee.content?.musicMood));
+    selectedMusic = !makePublic ? null : Object.prototype.hasOwnProperty.call(context, "reelMusic") ? context.reelMusic : selectReelMusic(normalizeMusicMood(employee.content?.musicMood), { outputDirectory: context.mediaDirectory });
     console.log(
       "[Laara] Converting image to MP4..."
     );

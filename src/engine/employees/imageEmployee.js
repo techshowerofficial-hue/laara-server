@@ -150,7 +150,7 @@ const runImageEmployee = async ({
   const musicMood = publishMode === "auto" && mediaType === "REEL" ? normalizeMusicMood(employee.content?.musicMood) : "none";
   let currentInput = { ...input, mediaType, publishMode, musicMood, ...(mediaType === "REEL" ? { duration: REEL_DURATION_SECONDS } : {}) };
   // Snapshot one eligible track before AI generation. Never accept client audio paths.
-  context.reelMusic = publishMode === "auto" && mediaType === "REEL" ? selectReelMusic(musicMood) : null;
+  context.reelMusic = publishMode === "auto" && mediaType === "REEL" ? selectReelMusic(musicMood, { outputDirectory: mediaDirectory }) : null;
 
 
   console.log("");
