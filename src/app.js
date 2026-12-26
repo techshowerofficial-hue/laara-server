@@ -68,4 +68,10 @@ app.use(
   studyRoutes
 );
 
+// Experimental cinematic pilot: intentionally unavailable unless explicitly enabled.
+if (process.env.LAARA_ENABLE_CINEMATIC_PILOT === "true") {
+  app.use("/api/cinematic", require("./routes/cinematicRoutes"));
+  app.use("/api/cinematic-reel-plans", require("./routes/cinematicReelPlanRoutes"));
+}
+
 module.exports = app;

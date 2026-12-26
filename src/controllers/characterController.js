@@ -1,4 +1,24 @@
 const Character = require("../models/Character");
+const mongoose = require("mongoose");
+const Employee = require("../models/Employee");
+const Story = require("../models/CinematicStory");
+async function validScope(userId, type, id) {
+  if (!type && !id) return true;
+  if (!mongoose.isValidObjectId(id)) return false;
+  if(type==="employee") return !!await Employee.exists({_id:id,userId,status:{$ne:"CANCELLED"}});
+  if(type==="project") return !!await Story.exists({_id:id,userId});
+  return false;
+}
+// Locked stories retain their original identity and reference images.
+async function usage(userId,id) {
+  const [stories,employees]=await Promise.all([
+    Story.find({userId,"cast.characterId":String(id)}).select("cast episodes draft busy revision").lean(),
+    Employee.find({userId,$or:[{characterIds:id},{characterId:id}]}).select("name characterIds characterId").lean()
+  ]);
+  return {stories,employees};
+}
+const sharedOrLocked=({stories,employees})=>stories.length+employees.length>1||stories.some(s=>s.busy||s.draft||s.episodes?.length);
+
 const {
   uploadCharacterToLibrary,
   downloadCharacterReference,
@@ -23,6 +43,8 @@ const createCharacter = async (req, res) => {
       description = "",
     } = req.body;
 
+    const scopeType=req.body.scopeType||null,scopeId=req.body.scopeId||null;
+    if(!await validScope(userId,scopeType,scopeId))return res.status(400).json({success:false,message:"Character folder unavailable."});
     if (!name || !name.trim()) {
       return res.status(400).json({
         success: false,
@@ -43,7 +65,7 @@ const createCharacter = async (req, res) => {
 
     const character =
       new Character({
-        userId,
+        userId,scopeType,scopeId,
 
         name: name.trim(),
 
@@ -134,6 +156,7 @@ const createCharacter = async (req, res) => {
 
       character: {
         id: character._id,
+        scopeType:character.scopeType,scopeId:character.scopeId,
 
         name:
           character.name,
@@ -203,7 +226,7 @@ const getCharacters = async (
         status: "active",
       })
         .select(
-          "_id name description referenceImage.name referenceImage.driveFileId referenceImage.driveFolderId referenceImage.mimeType status createdAt updatedAt"
+          "_id scopeType scopeId sheet.name sheet.approved sheet.fileId sheet.referenceFileId sheetGenerating name description referenceImage.name referenceImage.driveFileId referenceImage.driveFolderId referenceImage.mimeType status createdAt updatedAt"
         )
         .sort({
           createdAt: -1,
@@ -254,7 +277,7 @@ const getCharacterById = async (
         userId,
         status: "active",
       }).select(
-        "_id name description referenceImage.name referenceImage.driveFileId referenceImage.driveFolderId referenceImage.mimeType status createdAt updatedAt"
+        "_id scopeType scopeId sheet.name sheet.approved sheet.fileId sheet.referenceFileId sheetGenerating name description referenceImage.name referenceImage.driveFileId referenceImage.driveFolderId referenceImage.mimeType status createdAt updatedAt"
       );
 
     if (!character) {
@@ -342,14 +365,20 @@ const updateCharacter = async (
         req.body.description.trim();
     }
 
-    /*
-     * Reference image update abhi
-     * intentionally nahi kar rahe.
-     *
-     * Pehle MVP create + Drive flow
-     * properly test karenge.
-     */
-
+    const related=await usage(userId,character._id);
+    if(character.sheetGenerating||sharedOrLocked(related))return res.status(409).json({success:false,message:"This character is shared or has a saved storyboard. Its locked identity cannot be changed."});
+    if(req.file){
+      const file=await uploadCharacterToLibrary({userId,characterId:character._id,characterName:character.name,fileName:req.file.originalname,buffer:req.file.buffer,mimeType:req.file.mimetype});
+      character.referenceImage={name:req.file.originalname,driveFileId:file.fileId,driveFolderId:file.folderId,mimeType:file.mimeType};
+      character.sheet=null;
+    }
+    for(const story of related.stories){
+      if(story.cast.some(c=>c.characterId!==String(character._id)&&c.name.toLowerCase()===character.name.toLowerCase()))return res.status(400).json({success:false,message:"Character name already exists in project."});
+      const fields={"cast.$.name":character.name,"cast.$.description":character.description};
+      if(req.file)Object.assign(fields,{"cast.$.referenceFileId":character.referenceImage.driveFileId,"cast.$.referenceMimeType":character.referenceImage.mimeType,"cast.$.sheet":null});
+      const changed=await Story.updateOne({_id:story._id,userId,busy:false,draft:null,revision:story.revision,"cast.characterId":String(character._id)},{$set:fields,$inc:{revision:1}});
+      if(!changed.modifiedCount)return res.status(409).json({success:false,message:"Project changed; reopen it."});
+    }
     await character.save();
 
     return res.json({
@@ -406,6 +435,16 @@ const deleteCharacter = async (
       });
     }
 
+    const related=await usage(userId,character._id);
+    if(character.sheetGenerating||sharedOrLocked(related))return res.status(409).json({success:false,message:"This character is shared or used in a saved storyboard. Keep its reference to protect existing work."});
+    for(const story of related.stories){
+      const changed=await Story.updateOne({_id:story._id,userId,busy:false,draft:null,revision:story.revision},{$pull:{cast:{characterId:String(character._id)}},$inc:{revision:1}});
+      if(!changed.modifiedCount)return res.status(409).json({success:false,message:"Project changed; reopen it."});
+    }
+    for(const employee of related.employees){
+      const remaining=(employee.characterIds?.length?employee.characterIds:[employee.characterId]).filter(x=>x&&String(x)!==String(character._id));
+      await Employee.updateOne({_id:employee._id,userId},{$set:{characterIds:remaining,characterId:remaining[0]||null}});
+    }
     character.status =
       "inactive";
 

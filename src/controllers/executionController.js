@@ -75,6 +75,7 @@ const runEmployeeExecution = async (req, res) => {
 
     const billingStatusMap = {
       EMPLOYEE_NOT_FOUND: 404,
+        DRAFT_ONLY_REQUIRED: 409,
 
       ACCOUNT_NOT_FOUND: 404,
 
@@ -107,7 +108,7 @@ const runEmployeeExecution = async (req, res) => {
         billingStatus
       ).json({
         success: false,
-        message: ({TESTER_ACCESS_EXPIRED:"Your 20-day tester access has expired.",TESTER_IMAGE_LIMIT_REACHED:"Your 3-image beta quota is used up.",BETA_INVITE_REQUIRED:"Beta invitation required. Contact Tech Shower."})[error.code||error.message] || error.message,
+        message: ({DRAFT_ONLY_REQUIRED:"Choose Generate Only mode before using the web draft runner.",TESTER_ACCESS_EXPIRED:"Your 20-day tester access has expired.",TESTER_IMAGE_LIMIT_REACHED:"Your 3-image beta quota is used up.",BETA_INVITE_REQUIRED:"Beta invitation required. Contact Tech Shower."})[error.code||error.message] || error.message,
         code: error.code || error.message,
         billing:
           error.billing || null,

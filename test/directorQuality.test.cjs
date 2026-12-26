@@ -1,0 +1,13 @@
+const {test}=require("node:test"),assert=require("node:assert/strict");
+const {auditDirectorPlan,directorQualityGuidance}=require("../src/services/cinematic/directorQuality");
+const shot=(number,seconds,values={})=>({shot:number,seconds,camera:"wide",motion:"normal",visual:"The explorer steps onto the stone bridge and scans the valley",dialogue:"",direction:{startState:"Explorer at bridge entrance",endState:"Explorer stops at stone pillar",cameraPath:"Ground-level gentle dolly",performance:"Alert eyes and steady breath",transition:"Cut on gaze",beats:[{seconds:3,action:"Step onto stone bridge"},{seconds:2,action:"Pause and survey valley"}]},...values});
+test("action followed by reaction has usable structure and matching duration",()=>{
+ const a=shot(1,5),b=shot(2,5,{camera:"close-up",visual:"The explorer notices a light reflected in the stone pillar",direction:{...a.direction,startState:"Explorer stops at stone pillar",endState:"Eyes widen at the reflection",cameraPath:"Static eye-level close-up",beats:[{seconds:2,action:"Notice reflection"},{seconds:3,action:"Hold surprised reaction"}]}});const r=auditDirectorPlan({shots:[a,b],durationSeconds:10},{secondsPerDay:10,language:"English"});assert.equal(r.status,"READY_FOR_REVIEW");assert.equal(r.checks.timedBeats,4);assert.equal(r.checks.secondsMatch,true);
+});
+test("dense dialogue is flagged instead of rushing speech",()=>{
+ const a=shot(1,3,{dialogue:"This is a very long speech about the road and the mountain and the difficult journey that took all morning"});const r=auditDirectorPlan({shots:[a],durationSeconds:3},{language:"English"});assert.ok(r.warnings.some(w=>w.code==="DIALOGUE_TIMING"));assert.equal(r.status,"REVIEW_REQUIRED");
+});
+test("generic, repeated, and mismatched match cuts need review",()=>{
+ const a=shot(1,5,{visual:"Amazing",direction:{...shot(1,5).direction,transition:"Match cut",endState:"Explorer stops by stone pillar"}});const b=shot(2,5,{visual:"Amazing",direction:{...a.direction,startState:"Ocean whale swims underwater"}});const r=auditDirectorPlan({shots:[a,b],durationSeconds:10,pacing:{storyBeats:12}});assert.ok(r.warnings.some(w=>w.code==="GENERIC_VISUAL"));assert.ok(r.warnings.some(w=>w.code==="REPEATED_SHOT"));assert.ok(r.warnings.some(w=>w.code==="CONTINUITY_REVIEW"));assert.ok(r.warnings.some(w=>w.code==="STORY_COVERAGE"));
+});
+test("editorial advice explicitly handles sparse prompts, pacing and avoids false quality guarantees",()=>{assert.match(directorQualityGuidance,/sparse or weak prompts/);assert.match(directorQualityGuidance,/Never rush a speech/);const r=auditDirectorPlan({shots:[shot(1,5)],durationSeconds:10});assert.ok(r.warnings.some(w=>w.code==="RUNTIME"));assert.match(r.scope,/real rendered visual quality/);});

@@ -356,6 +356,9 @@ const runEmployee = async (
   // CREATE EXECUTION CONTEXT
   // ========================================
 
+  if (initialInput.requireDraftOnly === true && (employee.type !== "image_reel" || resolvePublishMode(employee) !== "draft")) {
+    const error = new Error("DRAFT_ONLY_REQUIRED"); error.code = "DRAFT_ONLY_REQUIRED"; throw error;
+  }
   if (permission.mode === "TESTER") {
     if (employee.type !== "image_reel" || !["ACTIVE","TRIAL"].includes(employee.status)) throw new Error("EMPLOYEE_NOT_AVAILABLE");
     const state=await reserveTesterImage(userId);

@@ -2446,6 +2446,7 @@ if (name !== undefined) {
     if (characterIds !== undefined || characterId !== undefined) {
       const selectedIds = normalizeCharacterIds(characterIds !== undefined ? characterIds : characterId ? [characterId] : []);
       const selectedCharacters = await loadOwnedCharacters({ ids: selectedIds, userId });
+      if(selectedCharacters.some(c=>c.scopeType&&(c.scopeType!=="employee"||String(c.scopeId)!==String(employee._id))))return res.status(400).json({success:false,message:"Character belongs to another folder."});
       employee.characterIds = selectedCharacters.map(character => character._id);
       employee.characterId = employee.characterIds[0] || null;
     }

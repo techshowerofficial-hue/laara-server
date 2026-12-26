@@ -1,0 +1,3 @@
+const {test}=require("node:test"),assert=require("node:assert/strict"),{estimateShots}=require("../src/services/cinematic/renderEstimate");
+const episode={shots:[{shot:1,seconds:4,frame:{status:"APPROVED"}},{shot:2,seconds:6}]};
+test("one selected shot stays bounded and only approved frames are marked ready",()=>{const a=estimateShots(episode,[1]);assert.equal(a.seconds,4);assert.equal(a.credits,40);assert.equal(a.estimatedINR,37.2);assert.equal(a.ready,true);assert.equal(a.paidRenderEnabled,false);const b=estimateShots(episode,[1,2]);assert.equal(b.estimatedINR,93);assert.equal(b.ready,false);assert.throws(()=>estimateShots(episode,[1,1]));assert.throws(()=>estimateShots(episode,[3]));});

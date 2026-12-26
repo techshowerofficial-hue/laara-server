@@ -9,6 +9,9 @@ const characterSchema = new mongoose.Schema(
       index: true,
     },
 
+    scopeType: { type: String, enum: ['project','employee'], default: null },
+    scopeId: { type: mongoose.Schema.Types.ObjectId, default: null, index: true },
+
     name: {
       type: String,
       required: true,
@@ -43,6 +46,8 @@ const characterSchema = new mongoose.Schema(
       },
     },
 
+    sheet: { type: mongoose.Schema.Types.Mixed, default: null },
+    sheetGenerating: { type: Boolean, default: false },
     status: {
       type: String,
       enum: ["active", "inactive"],
