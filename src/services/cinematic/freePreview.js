@@ -47,7 +47,12 @@ async function renderAnimatic({shots,outputDirectory,aspectRatio="9:16",ffmpegPa
  const total=validateFrames(shots);
  const files=[];
  for(let index=0;index<shots.length;index++){
-   const shot=shots[index],source=path.join(outputDirectory,"input-"+index+".img"),dest=path.join(outputDirectory,"preview-"+index+".mp4");
+   const shot=shots[index],bytes=shot.bytes;
+   const png=bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+   const jpeg=bytes.length>=3&&bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
+   const webp=bytes.length>=12&&bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP";
+   if(!png&&!jpeg&&!webp)throw Error("Unsupported preview image format");
+   const source=path.join(outputDirectory,"input-"+index+(png?".png":jpeg?".jpg":".webp")),dest=path.join(outputDirectory,"preview-"+index+".mp4");
    await fs.writeFile(source,shot.bytes);
    await run(ffmpegPath,["-hide_banner","-loglevel","error","-y","-i",source,"-vf",filterFor(shot,index,format),"-frames:v",String(shot.seconds*FPS),"-an","-c:v","libx264","-preset","ultrafast","-crf","25","-pix_fmt","yuv420p","-movflags","+faststart",dest],{timeout:120000,maxBuffer:1024*1024});
    files.push(dest);
@@ -56,7 +61,7 @@ async function renderAnimatic({shots,outputDirectory,aspectRatio="9:16",ffmpegPa
  // Files are generated in one private temp directory with fixed, relative filenames.
  const list=path.join(outputDirectory,"preview-files.txt");
  await fs.writeFile(list,files.map(f=>"file '"+path.basename(f)+"'").join("\n"));
- await run(ffmpegPath,["-hide_banner","-loglevel","error","-y","-f","concat","-safe","1","-i",list,"-c","copy","-movflags","+faststart",out],{timeout:120000,maxBuffer:1024*1024});
+ await run(ffmpegPath,["-hide_banner","-loglevel","error","-y","-f","concat","-safe","1","-i",path.basename(list),"-c","copy","-movflags","+faststart",out],{cwd:outputDirectory,timeout:120000,maxBuffer:1024*1024});
  const stat=await fs.stat(out);
  if(!stat.size)throw Error("Preview MP4 was not produced");
  return {path:out,seconds:total,aspectRatio:format.ratio,width:format.width,height:format.height,mimeType:"video/mp4",label:"STORYBOARD PREVIEW - NO AI VIDEO"};

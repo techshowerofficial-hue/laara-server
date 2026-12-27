@@ -1,4 +1,5 @@
 // Director Intelligence: timed beats and physical continuity before provider prompts.
+const {DIRECTOR_RULES}=require("./cinematicRulebook");
 function fail(message){const e=Error(message);e.status=400;throw e;}
 function field(value,max,label){if(typeof value!=="string"||!value.trim()||value.trim().length>max)fail(label+" must be 1-"+max+" characters");return value.trim();}
 function validateDirection(value,seconds,shotNumber){
@@ -19,7 +20,7 @@ function validateDirection(value,seconds,shotNumber){
    endState:field(value.endState,130,label+"end state"),transition:field(value.transition,100,label+"transition"),beats
  };
 }
-const directorRequirements=[
+const directorRequirements=[DIRECTOR_RULES,
  "Act as a film director, cinematographer, action choreographer, actor director and continuity supervisor. Never merely decorate a vague prompt with cinematic adjectives.",
  "For each shot choose motivated framing, focal length (24mm for scale, 50mm for action, 85mm for emotion), angle, camera path and focus. Avoid random camera movement or orbit in every scene.",
  "Break physical action into 2-3 timed beats with integer second durations summing to the shot duration. For a fictional jump show preparation, flight and contact/reaction if time permits; for conversation prioritize expression, glance, gesture and response. Keep one main action per shot.",

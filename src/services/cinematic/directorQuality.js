@@ -1,5 +1,6 @@
 // Deterministic editorial preflight, not a prediction of the generated video's quality.
 // Keep subjective warnings advisory; structural timing and cast validation are enforced separately.
+const {RULEBOOK_VERSION}=require("./cinematicRulebook");
 const clean=value=>String(value||"").trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N} ]/gu," ").replace(/\s+/g," ");
 const words=value=>clean(value).split(" ").filter(Boolean);
 const generic=new Set(["cinematic","beautiful","epic","amazing","realistic","dramatic","stunning","high quality","best quality","action","hero","nice","good","very cinematic"]);
@@ -32,6 +33,20 @@ function auditDirectorPlan(draft,project={}){
   const visual=clean(s.visual);
   if(visual.length<18||generic.has(visual)||topicTokens(s.visual).length<3)add("GENERIC_VISUAL","Replace generic visual wording with specific subject, action and environment.",number);
   if(!d.startState||!d.endState||!d.cameraPath||!(d.beats||[]).length)add("DIRECTION_DETAIL","Check starting pose, timed action, camera movement and ending pose.",number);
+  // These are conservative review hints, not claims about pixels or model capability.
+  const genericDetail=value=>!clean(value)||generic.has(clean(value))||words(value).length<2;
+  if(genericDetail(d.framing))add("CAMERA_FRAMING","Specify shot size, viewpoint, lens/focus and intended subject.",number);
+  if(genericDetail(d.cameraPath))add("CAMERA_PATH","Describe a readable camera start/end or deliberate locked-off shot.",number);
+  if(genericDetail(d.spatial))add("BLOCKING","Specify body placement, geography and screen direction.",number);
+  if(genericDetail(d.physics))add("PHYSICAL_REALISM","Specify grounded contact, materials and physical response appropriate to the style.",number);
+  if(genericDetail(s.lighting))add("LIGHTING","Specify a motivated light source and direction rather than generic cinematic light.",number);
+  if(genericDetail(d.performance))add("ACTING","Specify readable expression, gaze, posture or reaction.",number);
+  if(genericDetail(d.transition))add("EDIT_DECISION","Specify the cut or hold and its story purpose.",number);
+  const path=clean(d.cameraPath);
+  if(/\b(?:static|locked off|locked camera)\b/.test(path)&&/\b(?:orbit|tracking|dolly|crane|push in|pull back)\b/.test(path)&&!/(?:then|before|after|starts?|ends?|hold)/.test(path))add("CAMERA_CONFLICT","Check conflicting locked-camera and moving-camera instructions.",number);
+  if(/\b(?:360|full orbit)\b/.test(path)&&Number(s.seconds)<4)add("ORBIT_TIMING","A full orbit in this short shot may be rushed; use a motivated partial arc or allow more time.",number);
+  const beats=Array.isArray(d.beats)?d.beats:[];
+  if(beats.length&&beats.reduce((sum,b)=>sum+(Number(b.seconds)||0),0)!==Number(s.seconds))add("BEAT_TIMING","Timed action beats must fill the shot.",number);
   const signature=visual+"|"+clean(s.camera)+"|"+clean(s.motion);
   if(seen.has(signature))add("REPEATED_SHOT","Nearly identical visual and camera direction already appeared in shot "+seen.get(signature)+". Keep only if the repetition has a story purpose.",number);
   else seen.set(signature,number);
@@ -44,6 +59,6 @@ function auditDirectorPlan(draft,project={}){
  if(!secondsMatch)add("RUNTIME","Shot timing does not fill the selected episode duration.");
  if(pacing?.storyBeats>timedBeats)add("STORY_COVERAGE","Check whether the identified narrative beats are all represented or intentionally deferred.");
  if(shots.length>3&&new Set(shots.map(s=>s.camera)).size===1)add("FRAMING_VARIETY","Every shot uses the same framing. Make sure this is intentional rather than repetitive.");
- return {status:warnings.length?"REVIEW_REQUIRED":"READY_FOR_REVIEW",scope:"Storyboard structure only; real rendered visual quality still requires review.",checks:{runtimeSeconds:total,expectedSeconds:expected,secondsMatch,shots:shots.length,timedBeats,dialogueWords},warnings};
+ return {rulebookVersion:RULEBOOK_VERSION,status:warnings.length?"REVIEW_REQUIRED":"READY_FOR_REVIEW",scope:"Storyboard structure only; real rendered visual quality still requires review.",checks:{runtimeSeconds:total,expectedSeconds:expected,secondsMatch,shots:shots.length,timedBeats,dialogueWords},warnings};
 }
 module.exports={auditDirectorPlan,directorQualityGuidance};

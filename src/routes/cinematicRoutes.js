@@ -47,8 +47,20 @@ const canGenerate=(req,res)=>{
  if(process.env.LAARA_CINEMATIC_ALLOW_GENERATION!=="true"||req.body.confirmGeneration!==true) {reject(res,"Pilot generation is disabled or not explicitly confirmed.",403);return false;}
  return true;
 };
+const canPlan=(req,res)=>{
+ if(process.env.LAARA_CINEMATIC_ALLOW_GENERATION==="true")return canGenerate(req,res);
+ if(process.env.NODE_ENV!=="production"&&process.env.LAARA_CINEMATIC_ALLOW_STORYBOARD==="true"&&req.body.confirmGeneration===true)return true;
+ reject(res,"Storyboard generation is disabled or not explicitly confirmed.",403);return false;
+};
+const quickUsers=new Set();
+router.post("/quick-storyboard",handler(async(req,res)=>{
+ if(!canPlan(req,res))return;
+ const userId=String(req.user.userId);if(quickUsers.has(userId))return reject(res,"A quick storyboard is already generating.",409);
+ quickUsers.add(userId);
+ try{const storyboard=await require("../services/cinematic/quickStoryboard").quickStoryboard(req.body,{generateText,moderateText,moderateImage});res.json({success:true,storyboard,videoAvailable:false});}finally{quickUsers.delete(userId);}
+}));
 router.post("/:id/plan",handler(async(req,res)=>{
- if(!canGenerate(req,res))return;
+ if(!canPlan(req,res))return;
  const id=query(req);
  const story=await Story.findOneAndUpdate({...id,setupComplete:{$ne:false},busy:false,draft:null,$expr:{$lt:[{$size:"$episodes"},"$days"]}},{$set:{busy:true}},{new:true}).lean();
  if(!story)return reject(res,"Story unavailable, complete, busy, or already has a draft.");
@@ -88,7 +100,7 @@ router.post("/:id/pacing",handler(async(req,res)=>{
   return res.json({success:true,story:updated,reused:true});
  }
  if(choice!=="requested")return reject(res,"Recommended storyboard unavailable.");
- if(!canGenerate(req,res))return;
+ if(!canPlan(req,res))return;
  const claimed=await Story.findOneAndUpdate({...id,busy:false,revision:story.revision,draft:{$ne:null}},{$set:{busy:true}},{new:true}).lean();
  if(!claimed)return reject(res,"Storyboard changed; reopen it.");
  try{
